@@ -63,4 +63,4 @@ This node prints highly detailed debug information directly to your ComfyUI term
 * `[DEBUG] Found Ideogram prompt in Node '214'...` (Confirms the exact prompt was found and extracted).
 
 This makes it incredibly easy to figure out if an image simply has no metadata, or if the metadata is stored in an unexpected format.
-```
+
