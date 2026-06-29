@@ -1,8 +1,3 @@
-You are completely right, I apologize! Because the text was rendered by the chat window, if you highlighted and copied it, you lost the actual markdown formatting symbols (like the `#` and `|` characters). 
-
-Here is the raw markdown source code inside a code block so you can copy and paste the actual formatting into your `README.md` file:
-
-```markdown
 # Load Image & Read JSON Prompt
 
 A custom ComfyUI node that loads a PNG image and extracts embedded text metadata (JSON/Prompts) by parsing raw PNG binary chunks. 
@@ -68,3 +63,4 @@ This node prints highly detailed debug information directly to your ComfyUI term
 * `[DEBUG] Found Ideogram prompt in Node '214'...` (Confirms the exact prompt was found and extracted).
 
 This makes it incredibly easy to figure out if an image simply has no metadata, or if the metadata is stored in an unexpected format.
+```
