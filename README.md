@@ -19,12 +19,13 @@ For Krea2 images it reads the dedicated `krea-2-turbo-mlx` iTXt chunk (or the pl
 
 1. Navigate to your ComfyUI custom nodes folder:
    ```bash
-   ComfyUI/custom_nodes/
+   cd ComfyUI/custom_nodes/
    ```
-2. Create a new folder named `load_image_read_prompt`.
-3. Inside that folder, create a file named `__init__.py` and paste the node's Python code into it.
-4. Inside the same folder, create a file named `README.md` and paste this text into it.
-5. Restart ComfyUI.
+2. Clone this repository directly into a folder named `load_image_read_prompt`:
+   ```bash
+   git clone https://github.com/Arnold2006/Load_Image_Read_Prompt load_image_read_prompt
+   ```
+3. Restart ComfyUI.
 
 Your folder structure should look exactly like this:
 ```text
@@ -57,4 +58,4 @@ ComfyUI/custom_nodes/
 ### Krea2 notes
 
 * Krea2 iTXt metadata is written by the community [krea-2-turbo-mlx](https://github.com/mapleroyal/krea-2-turbo-mlx) local inference tool. The **official** `krea-ai/krea-2` inference script saves images with **no metadata**, so images downloaded from the Krea web app or produced by the official script will not have an extractable prompt.
-* The `parameters` fallback chunk uses the same key (`parameters`) as Automatic1111 / ComfyUI SD images. If a non-Krea2 image happens to contain a `parameters` chunk the node will still skip it because the Krea2 path is only triggered when the primary `krea-2-turbo-mlx` chunk is also present — the `parameters` fallback is only used when that primary chunk is absent but a `parameters` chunk exists. In practice, mixing both formats in the same image is extremely unlikely.
+* The `parameters` fallback chunk uses the same key (`parameters`) as Automatic1111 / ComfyUI SD images. To avoid false positives, the node only accepts a `parameters` chunk as Krea2 output when the text contains the `Generator: krea-2-turbo-mlx` marker written by the tool. SD images never include that marker.
