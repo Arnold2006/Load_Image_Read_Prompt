@@ -179,19 +179,28 @@ class LoadImageReadPrompt:
         return None
 
     def _format_krea2_payload(self, payload: dict, source: str) -> str:
-        prompt_value = payload.get("prompt")
+        _PROMPT_KEYS = (
+            "prompt", "text", "input_prompt", "positive_prompt",
+            "prompt_text", "caption", "description", "user_prompt",
+            "positive", "prompt_positive",
+        )
+
+        prompt_value = None
         nested = payload.get("generation") if isinstance(payload.get("generation"), dict) else {}
 
+        for key in _PROMPT_KEYS:
+            if key in payload and payload[key]:
+                prompt_value = payload[key]
+                break
         if not prompt_value:
-            for key in ("text", "input_prompt", "positive_prompt"):
-                if key in payload and payload[key]:
-                    prompt_value = payload[key]
-                    break
-        if not prompt_value:
-            for key in ("prompt", "text", "input_prompt", "positive_prompt"):
+            for key in _PROMPT_KEYS:
                 if key in nested and nested[key]:
                     prompt_value = nested[key]
                     break
+
+        # If still no prompt found, search every string value recursively
+        if not prompt_value:
+            prompt_value = self._find_first_string_value(payload, _PROMPT_KEYS)
 
         result = {"prompt": prompt_value if prompt_value is not None else "", "source": source}
         for field in ("seed", "width", "height", "steps", "guidance_scale", "generator", "generator_version", "model"):
@@ -199,7 +208,32 @@ class LoadImageReadPrompt:
                 result[field] = payload[field]
             elif field in nested:
                 result[field] = nested[field]
+
+        # When no prompt was extracted, attach the full raw payload so nothing is hidden
+        if not result["prompt"]:
+            result["raw_payload"] = payload
+
         return json.dumps(result, indent=2, ensure_ascii=False)
+
+    def _find_first_string_value(self, obj, keys: tuple, _depth: int = 0):
+        """Recursively search a dict/list for a non-empty string under any of the given keys."""
+        if _depth > 5:
+            return None
+        if isinstance(obj, dict):
+            for k in keys:
+                v = obj.get(k)
+                if isinstance(v, str) and v.strip():
+                    return v.strip()
+            for v in obj.values():
+                result = self._find_first_string_value(v, keys, _depth + 1)
+                if result:
+                    return result
+        elif isinstance(obj, list):
+            for item in obj:
+                result = self._find_first_string_value(item, keys, _depth + 1)
+                if result:
+                    return result
+        return None
 
     def _extract_krea2_from_text_blob(self, text_blob: str):
         lower_blob = text_blob.lower()
