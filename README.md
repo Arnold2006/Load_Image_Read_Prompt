@@ -1,14 +1,18 @@
 
 # Load Image & Read JSON Prompt
 
-A custom ComfyUI node that loads a PNG image and extracts the exact Ideogram JSON prompt embedded inside it, ignoring all the other workflow bloat.
+A custom ComfyUI node that loads a PNG image and extracts the prompt embedded in its metadata. Supports **Ideogram** and **Krea2** (`krea-2-turbo-mlx`) generated images.
 
-Instead of trying to cleverly parse ComfyUI's complex nested JSON structures (which often fail depending on how the image was saved), this node uses a brute-force approach: it dumps **all** text metadata into memory, strips away the escape characters, finds the exact string starting with `{"high_level_description":`, grabs it, and discards the rest.
+For Ideogram images it uses a brute-force approach: dumps **all** text metadata into memory, strips escape characters, finds the string starting with `{"high_level_description":`, and discards the rest.
+
+For Krea2 images it reads the dedicated `krea-2-turbo-mlx` iTXt chunk (or the plain-text `parameters` chunk as a fallback) and returns the prompt together with key generation parameters (seed, size, steps, etc.).
 
 ## ✨ Features
 
-* **Brute-Force Reliability:** Works flawlessly on both old and new ComfyUI PNG formats by ignoring chunk names and just scanning the raw memory.
-* **Handles Stringified JSON:** Automatically strips ComfyUI's escape characters (`\"`) so it can find your prompt even when it's buried deep inside a stringified workflow.
+* **Ideogram support:** Works flawlessly on both old and new ComfyUI PNG formats by ignoring chunk names and scanning raw memory.
+* **Krea2 support:** Reads the `krea-2-turbo-mlx` iTXt JSON chunk written by the [krea-2-turbo-mlx](https://github.com/mapleroyal/krea-2-turbo-mlx) inference tool, with a fallback to the human-readable `parameters` chunk.
+* **Auto-detection:** Krea2 is detected first; if no Krea2 metadata is found the node falls back to the Ideogram scanner automatically.
+* **Handles Stringified JSON:** Automatically strips ComfyUI's escape characters (`\"`) so it can find Ideogram prompts even when buried deep inside a stringified workflow.
 * **All-in-One:** Outputs the clean prompt alongside standard ComfyUI `IMAGE` and `MASK` tensors.
 
 ## 📦 Installation
@@ -41,11 +45,16 @@ ComfyUI/custom_nodes/
 
 | Name | Type | Description |
 | :--- | :--- | :--- |
-| `prompt_text` | `STRING` | The extracted, cleanly formatted Ideogram JSON prompt. If the exact string isn't found, it returns a JSON error message explaining why. |
+| `prompt_text` | `STRING` | The extracted prompt as a JSON string. For Ideogram images this is the full `{"high_level_description": …}` object. For Krea2 images this is a JSON object with `"prompt"` and key generation parameters (`seed`, `width`, `height`, `steps`, etc.) plus a `"source"` field indicating `"krea2"`. If no recognised prompt is found, a JSON error message is returned. |
 | `image` | `IMAGE` | The image loaded as a standard ComfyUI BHWC float32 tensor. |
 | `mask` | `MASK` | The image mask as a standard ComfyUI BW float32 tensor. |
 
 ## ❓ Troubleshooting
 
-* **"No text metadata found"**: The PNG literally has no text chunks. This usually means the image wasn't generated in ComfyUI/A1111, or the "Save Image" node had its metadata setting turned to "None".
-* **"Exact Ideogram prompt string was not located"**: The image has metadata, but it doesn't contain a prompt starting with `{"high_level_description":`. 
+* **"No text metadata found"**: The PNG literally has no text chunks. This usually means the image wasn't generated in ComfyUI/A1111/Krea2, or the "Save Image" node had its metadata setting turned to "None".
+* **"No recognised prompt format (Ideogram or Krea2) was found"**: The image has metadata, but it doesn't contain an Ideogram `{"high_level_description":` block or a Krea2 `krea-2-turbo-mlx` / `parameters` iTXt chunk.
+
+### Krea2 notes
+
+* Krea2 iTXt metadata is written by the community [krea-2-turbo-mlx](https://github.com/mapleroyal/krea-2-turbo-mlx) local inference tool. The **official** `krea-ai/krea-2` inference script saves images with **no metadata**, so images downloaded from the Krea web app or produced by the official script will not have an extractable prompt.
+* The `parameters` fallback chunk uses the same key (`parameters`) as Automatic1111 / ComfyUI SD images. If a non-Krea2 image happens to contain a `parameters` chunk the node will still skip it because the Krea2 path is only triggered when the primary `krea-2-turbo-mlx` chunk is also present — the `parameters` fallback is only used when that primary chunk is absent but a `parameters` chunk exists. In practice, mixing both formats in the same image is extremely unlikely.
