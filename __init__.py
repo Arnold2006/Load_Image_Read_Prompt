@@ -94,6 +94,11 @@ class LoadImageReadPrompt:
         # Strip the escape backslashes so our search can actually see the text
         clean_memory = raw_memory.replace('\\"', '"').replace('\\n', '\n')
 
+        # 2.5 Fallback: scan combined metadata for embedded Krea2 payloads
+        krea2_embedded = self._extract_krea2_from_text_blob(clean_memory)
+        if krea2_embedded is not None:
+            return krea2_embedded
+
         # 3. Look for the exact string you specified
         target = '{\n  "high_level_description":'
         target_fallback = '{"high_level_description":'
@@ -132,24 +137,93 @@ class LoadImageReadPrompt:
         # Primary: parse the full JSON payload written by krea-2-turbo-mlx
         krea2_raw = info.get(_KREA2_PRIMARY_KEY)
         if krea2_raw is not None:
-            try:
-                payload = json.loads(krea2_raw)
-                result = {"prompt": payload.get("prompt", ""), "source": "krea2"}
-                for field in ("seed", "width", "height", "steps", "guidance_scale", "generator", "generator_version"):
-                    if field in payload:
-                        result[field] = payload[field]
-                return json.dumps(result, indent=2, ensure_ascii=False)
-            except json.JSONDecodeError:
+            payload = self._decode_json_like(krea2_raw)
+            if isinstance(payload, dict):
+                return self._format_krea2_payload(payload, source="krea2")
+            else:
                 return json.dumps({"raw": krea2_raw, "source": "krea2"}, indent=2, ensure_ascii=False)
 
         # Fallback: plain-text "parameters" chunk – only accept it when the
         # Krea2 generator marker is present to avoid false positives from SD images.
         params_raw = info.get("parameters")
-        if params_raw is not None and _KREA2_PARAMS_MARKER in params_raw:
+        if params_raw is not None and _KREA2_PARAMS_MARKER.lower() in str(params_raw).lower():
             lines = params_raw.strip().splitlines()
             prompt_line = lines[0].strip() if lines else params_raw.strip()
             return json.dumps({"prompt": prompt_line, "source": "krea2-parameters-chunk"}, indent=2, ensure_ascii=False)
 
+        # Fallback: scan all metadata values for Krea2 JSON payloads written under
+        # alternate keys (e.g. wrapped/saved by other tools).
+        for k, v in info.items():
+            if v is None or k in (_KREA2_PRIMARY_KEY, "parameters"):
+                continue
+            parsed = self._decode_json_like(v)
+            if isinstance(parsed, dict):
+                parsed_blob = json.dumps(parsed, ensure_ascii=False).lower()
+                if "krea-2" in parsed_blob or "krea2" in parsed_blob:
+                    return self._format_krea2_payload(parsed, source=f"krea2-{k}")
+
+        return None
+
+    def _decode_json_like(self, value):
+        if isinstance(value, dict):
+            return value
+        if isinstance(value, bytes):
+            value = value.decode("utf-8", errors="replace")
+        if isinstance(value, str):
+            value = value.strip()
+            if value.startswith("{") and value.endswith("}"):
+                try:
+                    return json.loads(value)
+                except json.JSONDecodeError:
+                    return None
+        return None
+
+    def _format_krea2_payload(self, payload: dict, source: str) -> str:
+        prompt_value = payload.get("prompt")
+        nested = payload.get("generation") if isinstance(payload.get("generation"), dict) else {}
+
+        if not prompt_value:
+            for key in ("text", "input_prompt", "positive_prompt"):
+                if key in payload and payload[key]:
+                    prompt_value = payload[key]
+                    break
+        if not prompt_value:
+            for key in ("prompt", "text", "input_prompt", "positive_prompt"):
+                if key in nested and nested[key]:
+                    prompt_value = nested[key]
+                    break
+
+        result = {"prompt": prompt_value if prompt_value is not None else "", "source": source}
+        for field in ("seed", "width", "height", "steps", "guidance_scale", "generator", "generator_version", "model"):
+            if field in payload:
+                result[field] = payload[field]
+            elif field in nested:
+                result[field] = nested[field]
+        return json.dumps(result, indent=2, ensure_ascii=False)
+
+    def _extract_krea2_from_text_blob(self, text_blob: str):
+        lower_blob = text_blob.lower()
+        if "krea-2" not in lower_blob and "krea2" not in lower_blob:
+            return None
+
+        decoder = json.JSONDecoder()
+        for idx, char in enumerate(text_blob):
+            if char != "{":
+                continue
+            try:
+                parsed_json, _ = decoder.raw_decode(text_blob[idx:])
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(parsed_json, dict):
+                continue
+            parsed_blob = json.dumps(parsed_json, ensure_ascii=False).lower()
+            if "krea-2" in parsed_blob or "krea2" in parsed_blob:
+                return self._format_krea2_payload(parsed_json, source="krea2-embedded-json")
+
+        if _KREA2_PARAMS_MARKER.lower() in lower_blob:
+            lines = text_blob.strip().splitlines()
+            prompt_line = lines[0].strip() if lines else text_blob.strip()
+            return json.dumps({"prompt": prompt_line, "source": "krea2-parameters-text"}, indent=2, ensure_ascii=False)
         return None
 
     def _get_all_raw_text(self, filepath: str) -> str:
